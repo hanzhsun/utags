@@ -258,6 +258,32 @@ export function getBookmark(key: string): BookmarkTagsAndMetadata {
 export const getTags = getBookmark
 
 /**
+ * Tag saves must not clobber covers. Weibo must never store bare sinaimg HTTP
+ * (hotlink-blocked off-site); only data: inlined covers are allowed for Weibo CDN.
+ */
+function resolveCoverImageForSave(
+  existingCover: string,
+  incomingCover: string
+): string | undefined {
+  const isSinaHttp = (url: string) =>
+    Boolean(url) &&
+    !url.startsWith('data:') &&
+    /sinaimg\.cn/i.test(url)
+
+  // Incoming data: from post-cover is the only page-meta cover we accept.
+  if (incomingCover.startsWith('data:')) return incomingCover
+
+  // Otherwise keep the stored cover (tag edit must not rewrite it),
+  // unless the stored value itself is illegal Weibo HTTP.
+  if (existingCover && !isSinaHttp(existingCover)) return existingCover
+
+  // Never persist Weibo HTTP covers.
+  if (isSinaHttp(incomingCover)) return undefined
+
+  return incomingCover || undefined
+}
+
+/**
  * Saves or updates a bookmark with tags and metadata
  * @param key URL of the bookmark
  * @param tags Array of tags to associate with the bookmark
@@ -319,6 +345,24 @@ export async function saveBookmark(
     const newMeta: BookmarkMetadata = {
       ...existingData.meta,
       ...meta,
+    }
+
+    // Tags and cover are independent: do not let page meta HTTP overwrite
+    // cover; Weibo sinaimg HTTP is never stored.
+    const existingCover =
+      typeof existingData.meta?.coverImage === 'string'
+        ? existingData.meta.coverImage
+        : ''
+    const incomingCover =
+      typeof meta?.coverImage === 'string' ? meta.coverImage : ''
+    const resolvedCover = resolveCoverImageForSave(
+      existingCover,
+      incomingCover
+    )
+    if (resolvedCover) {
+      newMeta.coverImage = resolvedCover
+    } else {
+      delete newMeta.coverImage
     }
 
     // Use existing data's created time, not the input meta.created

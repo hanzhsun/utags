@@ -1,4 +1,5 @@
 export const viewModes = [
+  { value: 'card', label: '卡片' },
   { value: 'list', label: '列表' },
   { value: 'compact', label: '紧凑' },
   // { value: 'compact2', label: '紧凑 2' },

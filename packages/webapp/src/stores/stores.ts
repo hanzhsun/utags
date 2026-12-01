@@ -34,7 +34,7 @@ export const settings = persisted(STORAGE_KEY_SETTINGS, {
   sortBy: 'updatedDesc',
   sidebarPosition: 'left',
   navigationSidebarCollapsed: false,
-  viewMode: 'compact',
+  viewMode: 'card',
   skin: 'skin1',
   isFirstRun: true,
   autoDiscoveredBrowserExtensionTargets: false,

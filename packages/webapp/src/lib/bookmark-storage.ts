@@ -57,15 +57,74 @@ export class BookmarkStorage {
         ? bookmarksStore
         : this.validateBookmarksStore(bookmarksStore, false)
 
-      const bookmarksJson = JSON.stringify(validatedStore)
-      localStorage.setItem(this.storageKey, bookmarksJson)
-
-      const event = new CustomEvent('updateBookmarksStore')
-      globalThis.dispatchEvent(event)
+      this.writeBookmarksStoreToLocalStorage(validatedStore)
     } catch (error) {
-      console.error('Failed to save bookmarks:', error)
-      throw error
+      if (!this.isQuotaExceededError(error)) {
+        console.error('Failed to save bookmarks:', error)
+        throw error
+      }
+
+      // Weibo inlined covers (data: URLs) can fill the ~5MB quota and block
+      // even soft-deletes. Strip them once and retry.
+      console.warn(
+        'localStorage quota exceeded; stripping data: coverImage values and retrying'
+      )
+      const strippedCount = this.stripDataUrlCoverImages(bookmarksStore)
+      try {
+        const retryStore = skipValidation
+          ? bookmarksStore
+          : this.validateBookmarksStore(bookmarksStore, false)
+        this.writeBookmarksStoreToLocalStorage(retryStore)
+        console.info(
+          `Saved bookmarks after stripping ${strippedCount} data: coverImage value(s)`
+        )
+      } catch (retryError) {
+        console.error('Failed to save bookmarks after quota recovery:', retryError)
+        throw new Error(
+          'Failed to save bookmarks: localStorage quota exceeded even after removing inlined cover images.'
+        )
+      }
     }
+  }
+
+  private writeBookmarksStoreToLocalStorage(
+    bookmarksStore: BookmarksStore
+  ): void {
+    const bookmarksJson = JSON.stringify(bookmarksStore)
+    localStorage.setItem(this.storageKey, bookmarksJson)
+
+    const event = new CustomEvent('updateBookmarksStore')
+    globalThis.dispatchEvent(event)
+  }
+
+  private isQuotaExceededError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false
+    const err = error as { name?: string; code?: number; message?: string }
+    if (err.name === 'QuotaExceededError') return true
+    // Legacy Firefox
+    if (err.name === 'NS_ERROR_DOM_QUOTA_REACHED') return true
+    if (err.code === 22 || err.code === 1014) return true
+    return /quota/i.test(String(err.message || ''))
+  }
+
+  /**
+   * Removes inlined data: cover images from all bookmarks to free localStorage.
+   * HTTP(S) cover URLs are left intact.
+   */
+  private stripDataUrlCoverImages(bookmarksStore: BookmarksStore): number {
+    let stripped = 0
+    if (!bookmarksStore?.data) return stripped
+    for (const entry of Object.values(bookmarksStore.data)) {
+      if (!entry?.meta) continue
+      if (
+        typeof entry.meta.coverImage === 'string' &&
+        entry.meta.coverImage.startsWith('data:')
+      ) {
+        delete entry.meta.coverImage
+        stripped++
+      }
+    }
+    return stripped
   }
 
   /**

@@ -9,6 +9,7 @@
   import BookmarkListItemSimple2 from './BookmarkListItemSimple2.svelte'
   import BookmarkListItemSimple3 from './BookmarkListItemSimple3.svelte'
   import BookmarkListItemSimple4 from './BookmarkListItemSimple4.svelte'
+  import BookmarkListItemCard from './BookmarkListItemCard.svelte'
 
   let {
     index,
@@ -31,6 +32,9 @@
   const title = $derived(meta.title || m.BOOKMARK_ITEM_UNTITLED())
   const description = $derived(meta.description)
   const note = $derived(meta.note)
+  const coverImage = $derived(
+    typeof meta.coverImage === 'string' ? meta.coverImage : ''
+  )
   const created = $derived(meta.created)
   const updated = $derived(meta.updated)
   const formatedCreated = $derived(formatDatetime(created))
@@ -95,6 +99,16 @@
       {note}
       {formatedUpdated}
       {dateTitleText} />
+  {:else if viewMode === 'card'}
+    <BookmarkListItemCard
+      {href}
+      {tags}
+      {title}
+      {description}
+      {note}
+      {formatedUpdated}
+      {dateTitleText}
+      {coverImage} />
   {:else if viewMode === 'simple3'}
     <BookmarkListItemSimple3
       {href}

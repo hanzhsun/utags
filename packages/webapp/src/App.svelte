@@ -12,6 +12,7 @@
   import { getLocale } from './paraglide/runtime'
   import {
     cleanFilterString,
+    parseFilterString,
     getHostName,
     transformCollectionPathToQueryParams,
     convertCollectionToFilterParams,
@@ -33,6 +34,7 @@
   import {
     batchDeleteBookmarks,
     batchRestoreBookmarks,
+    installCoverRefreshListener,
   } from './utils/bookmark-actions.js'
   import appConfig from './config/app-config.js'
   import { HASH_DELIMITER, DELETED_BOOKMARK_TAG } from './config/constants.js'
@@ -95,20 +97,31 @@
   }
 
   let showAddBookmarkModal = $state(false)
-  let filterComponentsCount = $state(1)
   let filteredBookmarks1: BookmarkKeyValuePair[] = $state([])
   let filteredBookmarks2: BookmarkKeyValuePair[] = $state([])
   let filteredBookmarks3: BookmarkKeyValuePair[] = $state([])
   let useLevel2 = $state(false)
-  let showLevel2 = $derived(filterComponentsCount >= 2 || useLevel2)
   let useLevel3 = $state(false)
-  let showLevel3 = $derived(filterComponentsCount >= 3 || useLevel3)
+  let showLevel3 = $derived(useLevel3)
   let timeoutId: any = null
   let filteredBookmarks: BookmarkKeyValuePair[] = $state([])
 
   let filterStringLevel1 = $state('')
   let filterStringLevel2 = $state('')
   let filterStringLevel3 = $state('')
+
+  function tagsInFilter(filterString: string) {
+    return parseFilterString(filterString)?.selectedTags ?? new Set<string>()
+  }
+
+  const excludedTagsLevel2 = $derived(tagsInFilter(filterStringLevel1))
+  const excludedTagsLevel3 = $derived.by(() => {
+    const tags = new Set(tagsInFilter(filterStringLevel1))
+    for (const tag of tagsInFilter(filterStringLevel2)) {
+      tags.add(tag)
+    }
+    return tags
+  })
   let addBookmarkModalInitialData: { href: string } | undefined =
     $state(undefined)
   let sharedStatus: SharedStatus = $state({
@@ -207,23 +220,9 @@
     }
   }
 
-  function updateFilterComponentsCount() {
-    const asideAreaWidth = _$('.aside-area')?.offsetWidth ?? 1
-    const compositeFiltersWidth = _$('.composite-filters')?.offsetWidth ?? 1
-
-    filterComponentsCount = Math.round(asideAreaWidth / compositeFiltersWidth)
-  }
-
-  function windowResizeHandler() {
-    const width = globalThis.innerWidth
-    const height = globalThis.innerHeight
-    // console.log(`window resized: ${width}x${height}`)
-
-    updateFilterComponentsCount()
-  }
-
   onMount(() => {
     console.log('onMount')
+    installCoverRefreshListener()
     // 检查浏览器支持 locationchange 自定义事件
     if (!(globalThis as any).locationchange) {
       ;(globalThis as any).locationchange = true
@@ -231,7 +230,6 @@
     }
 
     addEventListener(globalThis, 'locationchange', locationChangeHandler)
-    addEventListener(globalThis, 'resize', windowResizeHandler)
     addEventListener(
       globalThis,
       'sortByChanged',
@@ -267,7 +265,6 @@
 
     // 初始化时触发一次
     locationChangeHandler()
-    updateFilterComponentsCount()
     initAutoSyncScheduler(syncManager)
 
     return () => {
@@ -276,7 +273,6 @@
       syncManager.destroy()
       // 移除事件监听器
       removeEventListener(globalThis, 'locationchange', locationChangeHandler)
-      removeEventListener(globalThis, 'resize', windowResizeHandler)
       removeEventListener(
         globalThis,
         'sortByChanged',
@@ -396,12 +392,7 @@
     //   showLevel3
     // )
 
-    if (!showLevel2) {
-      console.log('clear level 2, level 3')
-      filteredBookmarks2 = []
-      filteredBookmarks3 = []
-    } else if (!showLevel3) {
-      console.log('clear level 3')
+    if (!showLevel3) {
       filteredBookmarks3 = []
     }
   }
@@ -617,20 +608,17 @@
         class="filter-switcher flex h-11.25 flex-none items-center justify-end border-b border-(color:--seperator-line-color) bg-white/95 px-5 dark:bg-gray-900/95">
         <div class="flex flex-grow-1 items-center justify-end gap-2">
           {#each [1, 2, 3] as level}
-            <button
-              class={`rounded-md px-3 py-1 text-sm transition-colors ${
-                activeFilterLevel === level && false
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600'
-              } ${level > maxVisibleFilters ? 'cursor-not-allowed opacity-50' : ''}`}
-              onclick={() => focusFilterLevel(level)}
-              disabled={level > maxVisibleFilters}>
-              <span>{m.COMPOSITE_FILTERS_TITLE_LEVEL({ level })}</span>
-            </button>
+            {#if level <= maxVisibleFilters}
+              <button
+                class="rounded-md bg-gray-100 px-3 py-1 text-sm text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+                onclick={() => focusFilterLevel(level)}>
+                <span>{m.COMPOSITE_FILTERS_TITLE_LEVEL({ level })}</span>
+              </button>
+            {/if}
           {/each}
         </div>
       </div>
-      <div class="aside-area">
+      <div class="aside-area" data-columns={maxVisibleFilters}>
         <CompositeFilters
           level={1}
           paused={importProgress.total > 0}
@@ -641,13 +629,14 @@
           bind:useNextLevel={useLevel2}
           onfocus={() => (activeFilterLevel = 1)} />
 
-        {#if showLevel2 && importProgress.total === 0}
+        {#if importProgress.total === 0}
           <CompositeFilters
             level={2}
             disabled={!useLevel2}
             paused={importProgress.total > 0}
             active={activeFilterLevel === 2}
             filterString={filterStringLevel2}
+            excludedTags={excludedTagsLevel2}
             input={filteredBookmarks1}
             bind:output={filteredBookmarks2}
             bind:useNextLevel={useLevel3}
@@ -660,6 +649,7 @@
               paused={importProgress.total > 0}
               active={activeFilterLevel === 3}
               filterString={filterStringLevel3}
+              excludedTags={excludedTagsLevel3}
               input={filteredBookmarks2}
               bind:output={filteredBookmarks3}
               onfocus={() => (activeFilterLevel = 3)} />
@@ -733,7 +723,7 @@
     --aside-area-flex-direction: row;
     --aside-area-margin-left: -21px;
     --aside-area-margin-right: -20px;
-    --aside-area-width: calc(var(--sidebar-width) * 2);
+    --aside-area-width: var(--sidebar-width);
     --sidebar-width: max(280px, 12vw);
     --sidebar-border-left: var(--seperator-line);
     --sidebar-border-right: none;
@@ -863,18 +853,31 @@
     --sidebar-padding-top: 0px;
   }
 
-  @media (max-width: 1300px) {
-    :root {
-      --aside-area-width: var(--sidebar-width);
+  @media (min-width: 1301px) {
+    .aside-area[data-columns='2'],
+    .aside-area[data-columns='3'] {
+      --aside-area-width: calc(var(--sidebar-width) * 2);
     }
+  }
 
+  @media (max-width: 1300px) {
     .filter-switcher button span {
       display: none;
     }
   }
+
   @media (min-width: 2100px) {
-    :root {
+    .aside-area[data-columns='3'] {
       --aside-area-width: calc(var(--sidebar-width) * 3);
     }
+  }
+
+  .aside-area[data-columns='1'] {
+    overflow-x: hidden;
+  }
+
+  .aside-area[data-columns='1'] :global(.composite-filters-2),
+  .aside-area[data-columns='1'] :global(.composite-filters-3) {
+    display: none;
   }
 </style>

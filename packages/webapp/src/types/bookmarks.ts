@@ -269,6 +269,7 @@ export type BookmarkListItemProps = {
   note?: string
   formatedUpdated?: string
   dateTitleText: string
+  coverImage?: string
 }
 
 /**

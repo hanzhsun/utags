@@ -377,6 +377,14 @@ export class AddTagCommand extends BaseTagCommand {
             deleted: deletionTimestamp,
             actionType: currentActionType,
           }
+          // Drop inlined data: covers so soft-delete can persist under
+          // localStorage quota pressure (Weibo covers are often huge).
+          if (
+            typeof bookmarkData.meta.coverImage === 'string' &&
+            bookmarkData.meta.coverImage.startsWith('data:')
+          ) {
+            delete bookmarkData.meta.coverImage
+          }
         }
       }
     }

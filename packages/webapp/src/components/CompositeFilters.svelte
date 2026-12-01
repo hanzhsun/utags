@@ -21,6 +21,7 @@
     output?: BookmarkKeyValuePair[]
     useNextLevel?: boolean
     filterString?: string
+    excludedTags?: Set<string>
     disabled?: boolean
     paused?: boolean
     active?: boolean
@@ -34,6 +35,7 @@
     output = $bindable(),
     useNextLevel = $bindable(false),
     filterString,
+    excludedTags = new Set<string>(),
     disabled = false,
     paused = false,
     active = false,
@@ -252,6 +254,13 @@
       // output = [...input]
       output = input
       useNextLevel = false
+    }
+
+    const currentTags = filter?.selectedTags
+    for (const tag of excludedTags) {
+      if (!currentTags?.has(tag)) {
+        _tagCounts.delete(tag)
+      }
     }
 
     tagCounts = _tagCounts
